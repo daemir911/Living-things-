@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="invi_bg_charcoal">#FF0E0F14</color>
+    <color name="invi_surface">#FF161822</color>
+    <color name="invi_lavender">#FFA78BFA</color>
+    <color name="invi_violet">#FF7C3AED</color>
+    <color name="invi_blue">#FF60A5FA</color>
+    <color name="ic_launcher_background">#FF12131A</color>
+</resources>
