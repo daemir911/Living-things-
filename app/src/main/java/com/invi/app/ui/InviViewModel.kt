@@ -51,7 +51,8 @@ data class CalendarUiState(
     val upcomingEvents: List<UpcomingCalendarEvent> = emptyList(),
     val eventsError: String? = null,
     val calendars: List<CalendarInfo> = emptyList(),
-    val isLoadingCalendars: Boolean = false
+    val isLoadingCalendars: Boolean = false,
+    val appSigningSha1: String = ""
 )
 
 data class SaveState(
@@ -101,6 +102,8 @@ class InviViewModel(
     private var pendingSaveAfterAuth: (() -> Unit)? = null
 
     init {
+        val sha1 = container.authManager.getAppSigningSha1()
+        _calendarState.update { it.copy(appSigningSha1 = sha1) }
         viewModelScope.launch {
             val prefs = container.preferences.preferences.first()
             if (!prefs.connectedAccountEmail.isNullOrBlank()) {

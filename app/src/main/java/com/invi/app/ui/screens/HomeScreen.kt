@@ -222,11 +222,11 @@ fun HomeScreen(
                                     calendarState.accountEmail ?: preferences.selectedCalendarName
                                 !preferences.connectedAccountEmail.isNullOrBlank() ->
                                     "Tap Connect to refresh access for ${preferences.connectedAccountEmail}"
-                                else -> "Connect to sync upcoming events and save invitations."
+                                else -> "Connect to sync events and save invitations."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -254,13 +254,26 @@ fun HomeScreen(
                     }
                 }
                 if (!calendarState.authError.isNullOrBlank()) {
+                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                     Spacer(modifier = Modifier.height(10.dp))
                     InfoBanner(
                         title = "Authorization Notice",
                         message = calendarState.authError,
                         icon = Icons.Rounded.ErrorOutline,
                         tint = InviRose,
-                        containerColor = InviRoseContainer
+                        containerColor = InviRoseContainer,
+                        action = if (calendarState.appSigningSha1.isNotBlank() && calendarState.appSigningSha1 != "Unavailable") {
+                            {
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(calendarState.appSigningSha1))
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Copy SHA-1", color = InviRose)
+                                }
+                            }
+                        } else null
                     )
                 }
             }

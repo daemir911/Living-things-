@@ -290,4 +290,101 @@ class InvitationParserTest {
         val result = parser.parseText(text, refDate)
         assertEquals("Asia/Kolkata", result.timeZoneId)
     }
+
+    @Test
+    fun `fizzbuzz poster with stacked superscripts and missing year range extracts 22-23 October`() {
+        val text = """
+            THE CODEBREAKERS CLUB
+            PRESENTS
+            III EDITION
+            FIZZBUZZ
+            REGISTER NOW
+            ₹ 8000
+            RD RD
+            22-23
+            OCTOBER
+            WELCOME TO LIBERTY CITY
+            7276841650 SAEE JOSHI
+            SIDDHARTH DWIVEDI 8700027952
+        """.trimIndent()
+
+        val result = parser.parseText(text, refDate)
+
+        assertNull("Year is missing so parser must ask user to confirm", result.eventDate)
+        assertTrue(result.yearNeedsConfirmation)
+        assertEquals("22–23 October", result.missingYearMonthDay)
+        assertEquals(ConfidenceLevel.LOW, result.dateConfidence)
+
+        // Confirming the year populates BOTH start and end dates
+        val (start, end) = com.invi.app.data.parser.ParsedInvitation.resolveMissingYearLabel(
+            result.missingYearMonthDay!!,
+            2027
+        )
+        assertEquals(LocalDate.of(2027, 10, 22), start)
+        assertEquals(LocalDate.of(2027, 10, 23), end)
+        assertTrue(result.contactInfo.contains("7276841650"))
+        assertTrue(result.contactInfo.contains("8700027952"))
+    }
+
+    @Test
+    fun `fizzbuzz poster OCR typo 22rd-23rd October and block-level stitching work cleanly`() {
+        val ocrResult = OcrResult(
+            fullText = "THE CODEBREAKERS CLUB\nPRESENTS\nFIZZBUZZ\nWELCOME TO LIBERTY CITY\n22RD-23RD\nOCTOBER",
+            blocks = listOf(
+                OcrBlock(
+                    text = "THE CODEBREAKERS CLUB\nPRESENTS",
+                    lines = listOf(
+                        OcrLine("THE CODEBREAKERS CLUB", OcrBounds(150, 80, 680, 120)),
+                        OcrLine("PRESENTS", OcrBounds(320, 130, 500, 160))
+                    )
+                ),
+                OcrBlock(
+                    text = "FIZZBUZZ",
+                    lines = listOf(
+                        OcrLine("FIZZBUZZ", OcrBounds(50, 260, 770, 440))
+                    )
+                ),
+                // Separate column block so "WELCOME TO LIBERTY CITY" does not break stitching
+                OcrBlock(
+                    text = "₹ 8000\nRD RD\n22RD-23RD\nOCTOBER",
+                    lines = listOf(
+                        OcrLine("₹ 8000", OcrBounds(620, 740, 800, 790)),
+                        OcrLine("RD RD", OcrBounds(640, 805, 790, 825)),
+                        OcrLine("22RD-23RD", OcrBounds(630, 825, 800, 875)),
+                        OcrLine("OCTOBER", OcrBounds(625, 880, 805, 920))
+                    )
+                ),
+                OcrBlock(
+                    text = "WELCOME TO LIBERTY CITY",
+                    lines = listOf(
+                        OcrLine("WELCOME TO LIBERTY CITY", OcrBounds(300, 880, 600, 920))
+                    )
+                )
+            ),
+            imageWidth = 819,
+            imageHeight = 1024,
+            durationMs = 120
+        )
+
+        val result = parser.parse(ocrResult, refDate)
+
+        assertEquals("FIZZBUZZ", result.eventName)
+        assertTrue(result.yearNeedsConfirmation)
+        assertEquals("22–23 October", result.missingYearMonthDay)
+    }
+
+    @Test
+    fun `stacked three-line full date with year parses cleanly`() {
+        val text = """
+            Annual Tech Fest
+            16
+            JANUARY
+            2027
+            Venue: Auditorium, Nagpur
+        """.trimIndent()
+
+        val result = parser.parseText(text, refDate)
+        assertEquals(LocalDate.of(2027, 1, 16), result.eventDate)
+        assertFalse(result.yearNeedsConfirmation)
+    }
 }

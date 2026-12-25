@@ -365,18 +365,12 @@ fun ReviewScreen(
                                 listOf(baseYear, baseYear + 1, baseYear + 2).forEach { yr ->
                                     Button(
                                         onClick = {
-                                            val parts = dayMonth.split(" ")
-                                            val day = parts.firstOrNull()?.toIntOrNull() ?: 1
-                                            val monthName = parts.getOrNull(1).orEmpty()
-                                            val month = Month.entries.firstOrNull {
-                                                it.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-                                                    .equals(monthName, ignoreCase = true)
-                                            } ?: Month.JANUARY
-                                            val confirmedDate = runCatching { LocalDate.of(yr, month, day) }.getOrNull()
+                                            val (start, end) = ParsedInvitation.resolveMissingYearLabel(dayMonth, yr)
                                             draft = draft.copy(
-                                                eventDate = confirmedDate,
+                                                eventDate = start,
+                                                eventEndDate = end ?: draft.eventEndDate,
                                                 yearNeedsConfirmation = false,
-                                                dateConfidence = ConfidenceLevel.HIGH
+                                                dateConfidence = if (start != null) ConfidenceLevel.HIGH else draft.dateConfidence
                                             )
                                         },
                                         shape = RoundedCornerShape(10.dp),
@@ -454,8 +448,12 @@ fun ReviewScreen(
                     // Event Start Date
                     PickerFieldRow(
                         label = "Event Date",
-                        value = draft.eventDate?.let { DateTimeFormatters.formatLongDate(it) }
-                            ?: "Tap to select event date",
+                        value = when {
+                            draft.eventDate != null -> DateTimeFormatters.formatLongDate(draft.eventDate)
+                            draft.yearNeedsConfirmation && !draft.missingYearMonthDay.isNullOrBlank() ->
+                                "${draft.missingYearMonthDay} — confirm year below"
+                            else -> "Tap to select event date"
+                        },
                         icon = Icons.Rounded.CalendarMonth,
                         isMissing = draft.eventDate == null,
                         onClick = {
@@ -468,6 +466,36 @@ fun ReviewScreen(
                             }
                         }
                     )
+
+                    if (draft.yearNeedsConfirmation && !draft.missingYearMonthDay.isNullOrBlank()) {
+                        val baseYear = draft.suggestedYear ?: LocalDate.now().year
+                        val dayMonth = draft.missingYearMonthDay!!
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(baseYear, baseYear + 1, baseYear + 2).forEach { yr ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        val (start, end) = ParsedInvitation.resolveMissingYearLabel(dayMonth, yr)
+                                        draft = draft.copy(
+                                            eventDate = start,
+                                            eventEndDate = end ?: draft.eventEndDate,
+                                            yearNeedsConfirmation = false,
+                                            dateConfidence = if (start != null) ConfidenceLevel.HIGH else draft.dateConfidence
+                                        )
+                                    },
+                                    label = { Text("Use $yr") }
+                                )
+                            }
+                        }
+                    } else if (draft.eventDate == null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Not detected clearly — tap above to pick manually, or expand Extracted OCR Text below.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
 

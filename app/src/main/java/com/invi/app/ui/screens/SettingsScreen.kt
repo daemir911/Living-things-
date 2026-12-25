@@ -102,6 +102,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (calendarState.isAuthorized) {
@@ -120,6 +121,24 @@ fun SettingsScreen(
                             Text("Connect Google")
                         }
                     }
+                    if (calendarState.appSigningSha1.isNotBlank() && calendarState.appSigningSha1 != "Unavailable") {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(calendarState.appSigningSha1))
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Copy SHA-1", color = InviLavender)
+                        }
+                    }
+                }
+                if (calendarState.appSigningSha1.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "OAuth setup • Package: ${BuildConfig.APPLICATION_ID}\nSHA-1: ${calendarState.appSigningSha1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

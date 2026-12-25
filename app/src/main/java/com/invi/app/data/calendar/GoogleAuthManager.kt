@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -12,6 +14,7 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.invi.app.core.AppLogger
 import kotlinx.coroutines.tasks.await
+import java.security.MessageDigest
 
 /**
  * Result of requesting Google Calendar OAuth authorization via Google Identity Services.
@@ -68,6 +71,31 @@ class GoogleAuthManager(private val context: Context) {
 
     fun getInMemoryAccountEmail(): String? = cachedAccountEmail
 
+    fun getPackageName(): String = context.packageName
+
+    /**
+     * Computes the live SHA-1 certificate fingerprint of the currently installed APK.
+     * Useful for registering the exact Android OAuth 2.0 Client ID in Google Cloud Console.
+     */
+    fun getAppSigningSha1(): String {
+        return runCatching {
+            val pm = context.packageManager
+            val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val sigs = info.signingInfo?.apkContentsSigners
+                sigs?.firstOrNull()?.toByteArray()
+            } else {
+                @Suppress("DEPRECATION")
+                val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                @Suppress("DEPRECATION")
+                info.signatures?.firstOrNull()?.toByteArray()
+            } ?: return "Unavailable"
+
+            val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+            digest.joinToString(":") { "%02X".format(it) }
+        }.getOrElse { "Unavailable" }
+    }
+
     fun invalidateToken() {
         cachedAccessToken = null
         AppLogger.i(TAG, "Cleared in-memory OAuth access token")
@@ -104,25 +132,42 @@ class GoogleAuthManager(private val context: Context) {
     }
 
     /**
-     * Parses the ActivityResult returned after the user completes the Google consent/account picker.
+     * Parses the ActivityResult returned after the user completes (or Play Services cancels)
+     * the Google consent/account picker. Always inspects [data] even when [resultCode] is
+     * RESULT_CANCELED so real ApiException codes (like DEVELOPER_ERROR / 10) are surfaced honestly.
      */
     fun handleAuthorizationActivityResult(resultCode: Int, data: Intent?): GoogleAuthOutcome {
-        if (resultCode != Activity.RESULT_OK || data == null) {
-            AppLogger.w(TAG, "User cancelled or denied Google Calendar consent (resultCode=$resultCode)")
-            return GoogleAuthOutcome.Denied(
-                "Google Calendar authorization was cancelled. INVI needs Calendar access to save events."
+        if (data != null) {
+            try {
+                val authResult = authClient.getAuthorizationResultFromIntent(data)
+                if (resultCode == Activity.RESULT_OK) {
+                    return processAuthorizationResult(authResult)
+                }
+                if (!authResult.accessToken.isNullOrBlank()) {
+                    return processAuthorizationResult(authResult)
+                }
+            } catch (e: ApiException) {
+                AppLogger.e(TAG, "Auth result ApiException code=${e.statusCode} (resultCode=$resultCode): ${e.message}", e)
+                return mapApiException(e)
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Could not parse authorization intent on resultCode=$resultCode: ${e.message}")
+            }
+        }
+
+        if (resultCode != Activity.RESULT_OK) {
+            val sha1 = getAppSigningSha1()
+            AppLogger.w(TAG, "Google Calendar auth returned resultCode=$resultCode (dataNull=${data == null})")
+            return GoogleAuthOutcome.ConfigurationError(
+                "Google Calendar could not complete authorization (code $resultCode). " +
+                    "If you tapped Cancel, try again. Otherwise, register this app in Google Cloud Console " +
+                    "with package \"${context.packageName}\" and SHA-1 \"$sha1\", enable Google Calendar API, " +
+                    "and add your email as an OAuth Test User (see GOOGLE_CALENDAR_SETUP.md)."
             )
         }
-        return try {
-            val authResult = authClient.getAuthorizationResultFromIntent(data)
-            processAuthorizationResult(authResult)
-        } catch (e: ApiException) {
-            AppLogger.e(TAG, "Failed extracting auth result code=${e.statusCode}", e)
-            mapApiException(e)
-        } catch (e: Exception) {
-            AppLogger.e(TAG, "Unexpected error reading authorization result", e)
-            GoogleAuthOutcome.Failed(e.message ?: "Failed to complete Google authorization.")
-        }
+
+        return GoogleAuthOutcome.Denied(
+            "Google authorization did not return account data. Please try connecting again."
+        )
     }
 
     private fun processAuthorizationResult(result: AuthorizationResult): GoogleAuthOutcome {
@@ -153,10 +198,13 @@ class GoogleAuthManager(private val context: Context) {
     }
 
     private fun mapApiException(e: ApiException): GoogleAuthOutcome {
+        val sha1 = getAppSigningSha1()
         return when (e.statusCode) {
             CommonStatusCodes.DEVELOPER_ERROR -> GoogleAuthOutcome.ConfigurationError(
-                "Google Cloud OAuth client is not configured for this build's package name (com.invi.app) " +
-                    "and SHA-1 signing fingerprint. Follow GOOGLE_CALENDAR_SETUP.md to register the Android OAuth client."
+                "Google Cloud OAuth client is not registered for this APK.\n" +
+                    "Package: ${context.packageName}\n" +
+                    "SHA-1: $sha1\n" +
+                    "Enable Google Calendar API and add this Android OAuth client + Test User in Google Cloud Console."
             )
             CommonStatusCodes.SIGN_IN_REQUIRED -> GoogleAuthOutcome.Denied(
                 "Please select a Google account to authorize Calendar access."
@@ -172,7 +220,8 @@ class GoogleAuthManager(private val context: Context) {
             )
             16 -> GoogleAuthOutcome.Denied("Google authorization was cancelled.")
             else -> GoogleAuthOutcome.Failed(
-                "Google authorization failed (code ${e.statusCode}). ${e.localizedMessage.orEmpty()}".trim()
+                "Google authorization failed (code ${e.statusCode}). ${e.localizedMessage.orEmpty()}\n" +
+                    "Package: ${context.packageName} • SHA-1: $sha1".trim()
             )
         }
     }

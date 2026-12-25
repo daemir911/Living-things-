@@ -1,6 +1,7 @@
 package com.invi.app.data.parser
 
 import com.invi.app.core.DateTimeFormatters
+import com.invi.app.data.ocr.OcrBlock
 import com.invi.app.data.ocr.OcrLine
 import com.invi.app.data.ocr.OcrResult
 import java.time.LocalDate
@@ -89,6 +90,18 @@ class InvitationParser(
         "\\b(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{2,4})\\b"
     )
 
+    // 9a. Missing year range DM: "22-23 October", "22nd - 23rd Oct", "22rd - 23rd October"
+    private val rangeSameMonthNoYearRegex = Pattern.compile(
+        "\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|—|to)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s+($monthPattern)\\b(?!,?\\s*\\d{4})",
+        Pattern.CASE_INSENSITIVE
+    )
+
+    // 9b. Missing year range MD: "October 22-23", "Oct 22nd to 23rd"
+    private val rangeMonthFirstNoYearRegex = Pattern.compile(
+        "\\b($monthPattern)\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|—|to)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\b(?!,?\\s*\\d{4})",
+        Pattern.CASE_INSENSITIVE
+    )
+
     // 9. Missing year DM: "16 January", "16th Jan"
     private val dmNoYearRegex = Pattern.compile(
         "\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+($monthPattern)\\b(?!,?\\s*\\d{4})",
@@ -157,6 +170,9 @@ class InvitationParser(
         "organized by",
         "hosted by",
         "presented by",
+        "proudly presents",
+        "presents",
+        "welcome to",
         "contact:",
         "entry:",
         "note:"
@@ -185,16 +201,17 @@ class InvitationParser(
         } else {
             ocrResult.fullText
         }
-        return parseInternal(text, orderedLines, referenceDate)
+        return parseInternal(text, orderedLines, ocrResult.blocks, referenceDate)
     }
 
     fun parseText(rawText: String, referenceDate: LocalDate = LocalDate.now()): ParsedInvitation {
-        return parseInternal(rawText, emptyList(), referenceDate)
+        return parseInternal(rawText, emptyList(), emptyList(), referenceDate)
     }
 
     private fun parseInternal(
         rawText: String,
         ocrLines: List<OcrLine>,
+        ocrBlocks: List<OcrBlock>,
         referenceDate: LocalDate
     ): ParsedInvitation {
         val normalizedLines = rawText
@@ -242,8 +259,8 @@ class InvitationParser(
         // 1. Multi-day schedule extraction (Day 1, Day 2, Day 3...)
         val scheduleDays = extractScheduleDays(normalizedLines)
 
-        // 2. Date extraction & contextual role classification
-        val dateAnalysis = extractAndClassifyDates(normalizedLines, referenceDate)
+        // 2. Date extraction & contextual role classification (single-line + multi-line/block stitched)
+        val dateAnalysis = extractAndClassifyDates(normalizedLines, ocrBlocks, referenceDate)
 
         val eventDate = dateAnalysis.primaryDate
         val eventEndDate = dateAnalysis.endDate
@@ -397,6 +414,7 @@ class InvitationParser(
 
     private fun extractAndClassifyDates(
         lines: List<String>,
+        ocrBlocks: List<OcrBlock>,
         referenceDate: LocalDate
     ): DateAnalysis {
         val candidates = mutableListOf<ClassifiedDateCandidate>()
@@ -407,15 +425,15 @@ class InvitationParser(
         var registrationLineText = ""
         val candidateLineMap = mutableMapOf<ClassifiedDateCandidate, Int>()
 
-        lines.forEachIndexed { lineIndex, line ->
+        fun processLine(line: String, lineIndex: Int, prevLine: String, isStitched: Boolean = false) {
             val spans = findDateSpansInLine(line)
-            if (spans.isEmpty()) return@forEachIndexed
-
-            val prevLine = if (lineIndex > 0) lines[lineIndex - 1] else ""
+            if (spans.isEmpty()) return
 
             for (span in spans) {
                 val clauseContext = extractLocalClause(line, span.start, span.end, prevLine)
-                val (role, score) = classifyDateRole(clauseContext, line, prevLine, span, lineIndex, lines.size)
+                val (role, rawScore) = classifyDateRole(clauseContext, line, prevLine, span, lineIndex, lines.size)
+                // Slight bonus when stitched range explicitly captures multi-day poster badge (e.g. "22-23 OCTOBER")
+                val score = if (isStitched && span.endDay != null) (rawScore + 12).coerceAtMost(100) else rawScore
 
                 val resolvedStart = span.year?.let { y -> safeLocalDate(y, span.month, span.day) }
                 val resolvedEnd = if (span.endDay != null && span.endMonth != null && span.endYear != null) {
@@ -430,7 +448,10 @@ class InvitationParser(
                     year = span.year,
                     role = role,
                     score = score,
-                    contextSnippet = line.take(120)
+                    contextSnippet = line.take(120),
+                    endDayOfMonth = if (span.endDay != null && (span.endMonth == null || span.endMonth == span.month)) {
+                        span.endDay
+                    } else null
                 )
                 candidates += candidate
                 candidateLineMap[candidate] = lineIndex
@@ -454,6 +475,30 @@ class InvitationParser(
                         }
                     }
                     else -> Unit
+                }
+            }
+        }
+
+        // Pass 1: standard single-line scan
+        lines.forEachIndexed { lineIndex, line ->
+            val prevLine = if (lineIndex > 0) lines[lineIndex - 1] else ""
+            processLine(line, lineIndex, prevLine, isStitched = false)
+        }
+
+        // Pass 2: multi-line stacked poster date stitching (e.g. "RD RD\n22-23\nOCTOBER", "16\nJAN\n2027")
+        val stitchedFromLines = buildStitchedDateLines(lines)
+        stitchedFromLines.forEach { (stitched, anchorIdx, prevLine) ->
+            processLine(stitched, anchorIdx, prevLine, isStitched = true)
+        }
+
+        // Pass 3: OCR-block internal stitching (survives multi-column posters where another column shares the same Y)
+        ocrBlocks.forEach { block ->
+            val blockLines = block.lines.map { it.text.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotBlank() }
+            if (blockLines.size >= 2) {
+                buildStitchedDateLines(blockLines).forEach { (stitched, _, prevLine) ->
+                    val approxIdx = lines.indexOfFirst { it.equals(blockLines.first(), ignoreCase = true) }
+                        .coerceAtLeast(0)
+                    processLine(stitched, approxIdx, prevLine, isStitched = true)
                 }
             }
         }
@@ -515,14 +560,22 @@ class InvitationParser(
         }
 
         // Check for event date missing a year (NEVER silently guess without flagging confirmation!)
+        // Prefer range candidates (e.g. "22–23 October") over partial single dates ("23 October").
         val noYearEvent = eventCandidates
             .filter { it.year == null }
-            .sortedByDescending { it.score }
+            .sortedWith(
+                compareByDescending<ClassifiedDateCandidate> { it.endDayOfMonth != null }
+                    .thenByDescending { it.score }
+            )
             .firstOrNull()
 
         if (noYearEvent != null) {
             val monthName = Month.of(noYearEvent.monthValue).getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-            val mdLabel = "${noYearEvent.dayOfMonth} $monthName"
+            val mdLabel = if (noYearEvent.endDayOfMonth != null && noYearEvent.endDayOfMonth > noYearEvent.dayOfMonth) {
+                "${noYearEvent.dayOfMonth}–${noYearEvent.endDayOfMonth} $monthName"
+            } else {
+                "${noYearEvent.dayOfMonth} $monthName"
+            }
             val tentativeThisYear = safeLocalDate(referenceDate.year, noYearEvent.monthValue, noYearEvent.dayOfMonth)
             val suggested = if (tentativeThisYear != null && !tentativeThisYear.isBefore(referenceDate.minusDays(7))) {
                 referenceDate.year
@@ -704,6 +757,29 @@ class InvitationParser(
             }
         }
 
+        // Missing-year ranges BEFORE single missing-year dates (e.g. "22-23 October", "22rd - 23rd Oct")
+        rangeSameMonthNoYearRegex.matcher(line).let { m ->
+            while (m.find()) {
+                val d1 = m.group(1)!!.toInt()
+                val d2 = m.group(2)!!.toInt()
+                val mon = parseMonth(m.group(3)!!) ?: continue
+                if (isValidDayMonth(d1, mon) && isValidDayMonth(d2, mon) && d2 > d1) {
+                    addSpan(RawDateSpan(m.start(), m.end(), m.group(0)!!, d1, mon, null, d2, mon, null))
+                }
+            }
+        }
+
+        rangeMonthFirstNoYearRegex.matcher(line).let { m ->
+            while (m.find()) {
+                val mon = parseMonth(m.group(1)!!) ?: continue
+                val d1 = m.group(2)!!.toInt()
+                val d2 = m.group(3)!!.toInt()
+                if (isValidDayMonth(d1, mon) && isValidDayMonth(d2, mon) && d2 > d1) {
+                    addSpan(RawDateSpan(m.start(), m.end(), m.group(0)!!, d1, mon, null, d2, mon, null))
+                }
+            }
+        }
+
         // Single dates missing a year
         dmNoYearRegex.matcher(line).let { m ->
             while (m.find()) {
@@ -722,6 +798,85 @@ class InvitationParser(
         }
 
         return spans.sortedBy { it.start }
+    }
+
+    /**
+     * Stitches adjacent poster OCR lines where stylized date badges split across lines, e.g.:
+     *   "RD RD" / "22-23" / "OCTOBER"      -> "22-23 OCTOBER"
+     *   "22 -" / "23" / "OCT 2027"         -> "22-23 OCT 2027"
+     *   "OCTOBER" / "22-23"                -> "OCTOBER 22-23"
+     *   "16" / "JANUARY" / "2027"          -> "16 JANUARY 2027"
+     *
+     * Strictly ignores currency lines (₹, $, Rs), phone numbers, and lines > 36 chars.
+     */
+    private fun buildStitchedDateLines(lines: List<String>): List<Triple<String, Int, String>> {
+        val ordinalNoise = Regex("^(?:st|nd|rd|th)(?:\\s+(?:st|nd|rd|th))*$", RegexOption.IGNORE_CASE)
+        val currencyOrPhone = Regex("[₹$€£]|\\b(?:rs\\.?|inr)\\b|\\d{6,}", RegexOption.IGNORE_CASE)
+        val dayOrRangeOnly = Regex(
+            "^\\d{1,2}(?:st|nd|rd|th)?(?:\\s*[-–—to/]+\\s*(?:\\d{1,2}(?:st|nd|rd|th)?)?)?$",
+            RegexOption.IGNORE_CASE
+        )
+        val monthOnlyOrWithYear = Regex(
+            "^($monthPattern)(?:,?\\s+(\\d{4}))?$",
+            RegexOption.IGNORE_CASE
+        )
+        val yearOnly = Regex("^\\d{4}$")
+
+        // Keep original index so context stays tied to real position
+        val cleaned = lines.mapIndexedNotNull { idx, raw ->
+            val trimmed = raw.trim()
+            when {
+                trimmed.isEmpty() -> null
+                ordinalNoise.matches(trimmed) -> null // drop floating superscripts like "RD RD"
+                else -> idx to trimmed
+            }
+        }
+
+        val results = mutableListOf<Triple<String, Int, String>>()
+
+        fun isSafeFragment(text: String): Boolean =
+            text.length <= 36 && !currencyOrPhone.containsMatchIn(text)
+
+        for (i in cleaned.indices) {
+            val (origIdx1, l1) = cleaned[i]
+            if (!isSafeFragment(l1)) continue
+            val prevLine = if (origIdx1 > 0) lines[origIdx1 - 1] else ""
+
+            val l2 = cleaned.getOrNull(i + 1)?.second?.takeIf { isSafeFragment(it) }
+            val l3 = cleaned.getOrNull(i + 2)?.second?.takeIf { isSafeFragment(it) }
+
+            // Case 1: "<day or range>" + "<month [year]>"  (e.g. "22-23" + "OCTOBER")
+            if (l2 != null && dayOrRangeOnly.matches(l1) && monthOnlyOrWithYear.matches(l2)) {
+                val combined = if (l3 != null && yearOnly.matches(l3) && !l2.contains(Regex("\\d{4}"))) {
+                    "$l1 $l2 $l3"
+                } else {
+                    "$l1 $l2"
+                }
+                results += Triple(combined, origIdx1, prevLine)
+                continue
+            }
+
+            // Case 2: "<month>" + "<day or range>" [+ "<year>"]  (e.g. "OCTOBER" + "22-23")
+            if (l2 != null && monthOnlyOrWithYear.matches(l1) && dayOrRangeOnly.matches(l2)) {
+                val combined = if (l3 != null && yearOnly.matches(l3) && !l1.contains(Regex("\\d{4}"))) {
+                    "$l1 $l2 $l3"
+                } else {
+                    "$l1 $l2"
+                }
+                results += Triple(combined, origIdx1, prevLine)
+                continue
+            }
+
+            // Case 3: "22 -" + "23" + "OCTOBER"  OR  "22" + "- 23" + "OCTOBER"
+            if (l2 != null && l3 != null && monthOnlyOrWithYear.matches(l3)) {
+                val pair = "$l1 $l2".replace(Regex("\\s*([-–—])\\s*"), "$1")
+                if (Regex("^\\d{1,2}(?:st|nd|rd|th)?[-–—]\\d{1,2}(?:st|nd|rd|th)?$", RegexOption.IGNORE_CASE).matches(pair)) {
+                    results += Triple("$pair $l3", origIdx1, prevLine)
+                }
+            }
+        }
+
+        return results.distinctBy { it.first.lowercase(Locale.ENGLISH) }
     }
 
     private fun extractLocalClause(line: String, start: Int, end: Int, prevLine: String): String {

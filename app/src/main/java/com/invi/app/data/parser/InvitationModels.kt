@@ -46,7 +46,8 @@ data class ClassifiedDateCandidate(
     val year: Int?,
     val role: DateRole,
     val score: Int,
-    val contextSnippet: String
+    val contextSnippet: String,
+    val endDayOfMonth: Int? = null
 )
 
 data class ScheduleDay(
@@ -96,6 +97,39 @@ data class ParsedInvitation(
     companion object {
         const val DEFAULT_REMINDER_MINUTES = 1440 // Exactly 1 day before event
         const val DEFAULT_DURATION_MINUTES = 120
+
+        /**
+         * Parses a missing-year label such as "16 January" or "22–23 October" with a confirmed [year]
+         * into (startDate, optionalEndDate).
+         */
+        fun resolveMissingYearLabel(label: String, year: Int): Pair<LocalDate?, LocalDate?> {
+            val cleaned = label.trim()
+            val rangeMatch = Regex("^(\\d{1,2})\\s*[–—\\-to]+\\s*(\\d{1,2})\\s+([A-Za-z]+)$", RegexOption.IGNORE_CASE)
+                .find(cleaned)
+            if (rangeMatch != null) {
+                val d1 = rangeMatch.groupValues[1].toIntOrNull() ?: return null to null
+                val d2 = rangeMatch.groupValues[2].toIntOrNull() ?: return null to null
+                val month = parseMonthName(rangeMatch.groupValues[3]) ?: return null to null
+                val start = runCatching { LocalDate.of(year, month, d1) }.getOrNull()
+                val end = runCatching { LocalDate.of(year, month, d2) }.getOrNull()
+                    ?.takeIf { start != null && it.isAfter(start) }
+                return start to end
+            }
+
+            val singleMatch = Regex("^(\\d{1,2})\\s+([A-Za-z]+)$", RegexOption.IGNORE_CASE).find(cleaned)
+            if (singleMatch != null) {
+                val d = singleMatch.groupValues[1].toIntOrNull() ?: return null to null
+                val month = parseMonthName(singleMatch.groupValues[2]) ?: return null to null
+                return runCatching { LocalDate.of(year, month, d) }.getOrNull() to null
+            }
+            return null to null
+        }
+
+        private fun parseMonthName(name: String): java.time.Month? =
+            java.time.Month.entries.firstOrNull {
+                it.getDisplayName(TextStyle.FULL, Locale.ENGLISH).equals(name, ignoreCase = true) ||
+                    it.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).equals(name, ignoreCase = true)
+            }
     }
 
     val effectiveDayOfWeek: String?
