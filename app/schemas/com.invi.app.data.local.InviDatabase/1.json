@@ -1,0 +1,326 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "91f6fe05a94a29de42baa62fb707d5d8",
+    "entities": [
+      {
+        "tableName": "scanned_invitations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `imagePath` TEXT NOT NULL, `imageHash` TEXT NOT NULL, `eventFingerprint` TEXT NOT NULL, `eventName` TEXT NOT NULL, `category` TEXT NOT NULL, `eventDateIso` TEXT, `eventEndDateIso` TEXT, `dayOfWeekLabel` TEXT, `startTimeIso` TEXT, `endTimeIso` TEXT, `isAllDay` INTEGER NOT NULL, `venue` TEXT NOT NULL, `address` TEXT NOT NULL, `organizer` TEXT NOT NULL, `contactInfo` TEXT NOT NULL, `description` TEXT NOT NULL, `rsvpDeadlineIso` TEXT, `rsvpDeadlineText` TEXT NOT NULL, `registrationDeadlineIso` TEXT, `registrationDeadlineText` TEXT NOT NULL, `dressCode` TEXT NOT NULL, `additionalInstructions` TEXT NOT NULL, `scheduleDaysJson` TEXT NOT NULL, `otherDetails` TEXT NOT NULL, `timeZoneId` TEXT NOT NULL, `summary` TEXT NOT NULL, `rawOcrText` TEXT NOT NULL, `dateConfidence` TEXT NOT NULL, `timeConfidence` TEXT NOT NULL, `venueConfidence` TEXT NOT NULL, `titleConfidence` TEXT NOT NULL, `yearNeedsConfirmation` INTEGER NOT NULL, `missingYearMonthDay` TEXT, `suggestedYear` INTEGER, `endTimeWasDefaulted` INTEGER NOT NULL, `reminderMinutesBefore` INTEGER NOT NULL, `googleEventId` TEXT, `googleCalendarId` TEXT, `googleHtmlLink` TEXT, `syncStatus` TEXT NOT NULL, `syncError` TEXT, `reminderVerified` INTEGER NOT NULL, `scannedAtEpochMs` INTEGER NOT NULL, `syncedAtEpochMs` INTEGER)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imagePath",
+            "columnName": "imagePath",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imageHash",
+            "columnName": "imageHash",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eventFingerprint",
+            "columnName": "eventFingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eventName",
+            "columnName": "eventName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eventDateIso",
+            "columnName": "eventDateIso",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "eventEndDateIso",
+            "columnName": "eventEndDateIso",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "dayOfWeekLabel",
+            "columnName": "dayOfWeekLabel",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "startTimeIso",
+            "columnName": "startTimeIso",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "endTimeIso",
+            "columnName": "endTimeIso",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "isAllDay",
+            "columnName": "isAllDay",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "venue",
+            "columnName": "venue",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "address",
+            "columnName": "address",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "organizer",
+            "columnName": "organizer",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contactInfo",
+            "columnName": "contactInfo",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "description",
+            "columnName": "description",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rsvpDeadlineIso",
+            "columnName": "rsvpDeadlineIso",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "rsvpDeadlineText",
+            "columnName": "rsvpDeadlineText",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "registrationDeadlineIso",
+            "columnName": "registrationDeadlineIso",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "registrationDeadlineText",
+            "columnName": "registrationDeadlineText",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dressCode",
+            "columnName": "dressCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "additionalInstructions",
+            "columnName": "additionalInstructions",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scheduleDaysJson",
+            "columnName": "scheduleDaysJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "otherDetails",
+            "columnName": "otherDetails",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeZoneId",
+            "columnName": "timeZoneId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "summary",
+            "columnName": "summary",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawOcrText",
+            "columnName": "rawOcrText",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateConfidence",
+            "columnName": "dateConfidence",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeConfidence",
+            "columnName": "timeConfidence",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "venueConfidence",
+            "columnName": "venueConfidence",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titleConfidence",
+            "columnName": "titleConfidence",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "yearNeedsConfirmation",
+            "columnName": "yearNeedsConfirmation",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "missingYearMonthDay",
+            "columnName": "missingYearMonthDay",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "suggestedYear",
+            "columnName": "suggestedYear",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "endTimeWasDefaulted",
+            "columnName": "endTimeWasDefaulted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reminderMinutesBefore",
+            "columnName": "reminderMinutesBefore",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "googleEventId",
+            "columnName": "googleEventId",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "googleCalendarId",
+            "columnName": "googleCalendarId",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "googleHtmlLink",
+            "columnName": "googleHtmlLink",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "syncStatus",
+            "columnName": "syncStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "syncError",
+            "columnName": "syncError",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "reminderVerified",
+            "columnName": "reminderVerified",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scannedAtEpochMs",
+            "columnName": "scannedAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "syncedAtEpochMs",
+            "columnName": "syncedAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_scanned_invitations_imageHash",
+            "unique": false,
+            "columnNames": [
+              "imageHash"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_scanned_invitations_imageHash` ON `${TABLE_NAME}` (`imageHash`)"
+          },
+          {
+            "name": "index_scanned_invitations_eventFingerprint",
+            "unique": false,
+            "columnNames": [
+              "eventFingerprint"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_scanned_invitations_eventFingerprint` ON `${TABLE_NAME}` (`eventFingerprint`)"
+          },
+          {
+            "name": "index_scanned_invitations_googleEventId",
+            "unique": false,
+            "columnNames": [
+              "googleEventId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_scanned_invitations_googleEventId` ON `${TABLE_NAME}` (`googleEventId`)"
+          }
+        ],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '91f6fe05a94a29de42baa62fb707d5d8')"
+    ]
+  }
+}
