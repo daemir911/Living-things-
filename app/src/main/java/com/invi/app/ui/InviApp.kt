@@ -1,5 +1,6 @@
 package com.invi.app.ui
 
+import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -24,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -33,6 +35,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.invi.app.ui.navigation.InviRoute
+import com.invi.app.ui.screens.CameraScannerScreen
 import com.invi.app.ui.screens.EventDetailsScreen
 import com.invi.app.ui.screens.HistoryScreen
 import com.invi.app.ui.screens.HomeScreen
@@ -57,6 +60,7 @@ private val bottomTabs = listOf(
 
 @Composable
 fun InviApp(viewModel: InviViewModel) {
+    val activity = LocalContext.current as? Activity
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val calendarState by viewModel.calendarState.collectAsStateWithLifecycle()
@@ -81,11 +85,25 @@ fun InviApp(viewModel: InviViewModel) {
         if (uri != null) viewModel.startScan(uri)
     }
 
-    // Google Identity Services OAuth consent launcher
+    // Google Identity Services OAuth consent launcher (primary)
     val authConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        viewModel.onAuthConsentResult(result.resultCode, result.data)
+        viewModel.onAuthConsentResult(result.resultCode, result.data, activity)
+    }
+
+    // Fallback Google account picker launcher (recovers on OEM code 8 INTERNAL_ERROR)
+    val accountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        viewModel.onFallbackAccountPicked(result.resultCode, result.data)
+    }
+
+    // Fallback Google consent screen launcher (UserRecoverableAuthException)
+    val fallbackConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        viewModel.onFallbackConsentResult(result.resultCode)
     }
 
     val openImagePicker: () -> Unit = {
@@ -100,6 +118,12 @@ fun InviApp(viewModel: InviViewModel) {
 
     val openFilesPicker: () -> Unit = {
         galleryFallbackLauncher.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
+    }
+
+    val openCameraScanner: () -> Unit = {
+        navController.navigate(InviRoute.CAMERA) {
+            launchSingleTop = true
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -132,6 +156,20 @@ fun InviApp(viewModel: InviViewModel) {
                         authConsentLauncher.launch(request)
                     }.onFailure { e ->
                         snackbarHostState.showSnackbar("Could not open Google consent prompt: ${e.message}")
+                    }
+                }
+                is UiEvent.LaunchAccountPicker -> {
+                    runCatching {
+                        accountPickerLauncher.launch(event.intent)
+                    }.onFailure { e ->
+                        snackbarHostState.showSnackbar("Could not open Google account picker: ${e.message}")
+                    }
+                }
+                is UiEvent.LaunchFallbackConsent -> {
+                    runCatching {
+                        fallbackConsentLauncher.launch(event.intent)
+                    }.onFailure { e ->
+                        snackbarHostState.showSnackbar("Could not open Google consent screen: ${e.message}")
                     }
                 }
             }
@@ -211,9 +249,11 @@ fun InviApp(viewModel: InviViewModel) {
                         preferences = prefs,
                         calendarState = calendarState,
                         recentScans = recentScans,
+                        onCameraScanClick = openCameraScanner,
                         onScanClick = openImagePicker,
                         onBrowseFilesClick = openFilesPicker,
-                        onConnectGoogle = { viewModel.connectGoogleAccount() },
+                        onConnectGoogle = { viewModel.connectGoogleAccount(activity) },
+                        onAlternateSignIn = { viewModel.startAlternateGoogleSignIn() },
                         onRefreshCalendar = { viewModel.refreshUpcomingEvents() },
                         onOpenScan = { entity ->
                             if (entity.googleEventId != null) {
@@ -228,6 +268,20 @@ fun InviApp(viewModel: InviViewModel) {
                                 launchSingleTop = true
                             }
                         }
+                    )
+                }
+
+                composable(InviRoute.CAMERA) {
+                    CameraScannerScreen(
+                        onImageCaptured = { uri ->
+                            navController.popBackStack()
+                            viewModel.startScan(uri)
+                        },
+                        onPickFromGallery = {
+                            navController.popBackStack()
+                            openImagePicker()
+                        },
+                        onClose = { navController.popBackStack() }
                     )
                 }
 
@@ -260,10 +314,10 @@ fun InviApp(viewModel: InviViewModel) {
                         onBack = { navController.popBackStack() },
                         onSaveDraft = { e, parsed -> viewModel.saveDraftEdits(e, parsed) },
                         onSaveToGoogleCalendar = { e, parsed, allowDup ->
-                            viewModel.saveEventToGoogleCalendar(e, parsed, allowDup)
+                            viewModel.saveEventToGoogleCalendar(e, parsed, allowDup, activity)
                         },
                         onClearSaveState = { viewModel.clearSaveState() },
-                        onConnectGoogle = { viewModel.connectGoogleAccount() },
+                        onConnectGoogle = { viewModel.connectGoogleAccount(activity) },
                         onScanAnother = openImagePicker
                     )
                 }
@@ -304,7 +358,7 @@ fun InviApp(viewModel: InviViewModel) {
                         },
                         onDeleteScan = { viewModel.deleteScan(it) },
                         onClearAll = { viewModel.clearHistory() },
-                        onScanClick = openImagePicker
+                        onScanClick = openCameraScanner
                     )
                 }
 
@@ -312,7 +366,8 @@ fun InviApp(viewModel: InviViewModel) {
                     SettingsScreen(
                         preferences = prefs,
                         calendarState = calendarState,
-                        onConnectGoogle = { viewModel.connectGoogleAccount() },
+                        onConnectGoogle = { viewModel.connectGoogleAccount(activity) },
+                        onAlternateSignIn = { viewModel.startAlternateGoogleSignIn() },
                         onDisconnectGoogle = { viewModel.disconnectGoogleAccount() },
                         onRefreshCalendars = { viewModel.refreshCalendars() },
                         onSelectCalendar = { viewModel.selectCalendar(it) },

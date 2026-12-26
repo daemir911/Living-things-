@@ -95,14 +95,28 @@ Copy the **SHA-1** fingerprint for the `debug` variant (and later also create a 
 
 | Error | Cause | Fix |
 |---|---|---|
-| `DEVELOPER_ERROR` (code 10) | Package name or SHA-1 mismatch, or Calendar API not enabled | Verify `com.invi.app` and exact SHA-1 in Google Cloud Credentials; wait 5–10 min after saving |
+| `DEVELOPER_ERROR` (code 10) | Package name or SHA-1 mismatch, Web client used instead of Android client, or Calendar API not enabled | Verify client type is **Android**, `com.invi.app`, exact SHA-1 in Google Cloud Credentials; wait 5–10 min |
+| `INTERNAL_ERROR` (code 8) | Play Services / OEM auth glitch, wrong device clock, or Testing-mode account rejection | Tap **Try Alternate Sign-In** in INVI; ensure phone **Date & Time = Automatic**, Play Services is up to date, Calendar API is enabled, and app is **Published** (for non-test accounts) |
 | `403 Insufficient Permission` | User denied Calendar scope or Calendar API disabled | Reconnect in Settings and approve both Calendar checkboxes |
-| `401 Invalid Credentials` | Short-lived access token expired or revoked | Tap Connect / Save again; INVI refreshes the OAuth token via GIS |
-| Consent screen blocked ("Access blocked") | App is in Testing mode and account isn't listed | Add your email under OAuth **Test users** in Google Cloud Console |
+| `401 Invalid Credentials` | Short-lived access token expired or revoked | Tap Connect / Save again; INVI refreshes the OAuth token |
+| Consent screen blocked ("Access blocked") | App is in **Testing** mode and account isn't listed | Add the email under **Test users**, OR **Publish App** below to allow any Google account |
 
 ---
 
-## 8. Reminder Delivery Note
+## 8. Allowing ANY Google Account in the World (Not Just Yours)
+
+In Google Cloud Console, new OAuth apps start in **Testing** status (only listed **Test users** can sign in).
+
+To allow **any Google account in the world** to connect:
+1. Open **Google Cloud Console → Google Auth platform → Audience** (or **OAuth consent screen**).
+2. Click **Publish App** to move from **Testing** → **In production**.
+3. Because `calendar.events` and `calendar.readonly` are **sensitive scopes**:
+   - Any Google account can immediately connect — users will see Google's standard *"Google hasn't verified this app"* notice and can tap **Advanced → Go to INVI (unsafe)** until Google verifies the app.
+   - To remove that warning screen for public users, submit **OAuth App Verification** (free) in Google Cloud Console with a public homepage URL, privacy policy URL (host `PRIVACY.md`), and a short screen-recording showing INVI connecting and saving a calendar event.
+
+---
+
+## 9. Reminder Delivery Note
 
 INVI configures every event with:
 

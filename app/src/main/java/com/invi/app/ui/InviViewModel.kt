@@ -1,5 +1,7 @@
 package com.invi.app.ui
 
+import android.accounts.AccountManager
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
@@ -69,6 +71,8 @@ sealed class UiEvent {
     data class NavigateToDetails(val scanId: Long) : UiEvent()
     data class ShowMessage(val message: String) : UiEvent()
     data class LaunchAuthConsent(val pendingIntent: PendingIntent) : UiEvent()
+    data class LaunchAccountPicker(val intent: Intent) : UiEvent()
+    data class LaunchFallbackConsent(val intent: Intent) : UiEvent()
 }
 
 class InviViewModel(
@@ -227,48 +231,76 @@ class InviViewModel(
     // Google Identity Services OAuth & Calendar sync
     // -------------------------------------------------------------------------
 
-    fun connectGoogleAccount(onAuthorized: (() -> Unit)? = null) {
+    fun connectGoogleAccount(activity: Activity? = null, onAuthorized: (() -> Unit)? = null) {
         pendingSaveAfterAuth = onAuthorized
         viewModelScope.launch {
             _calendarState.update { it.copy(isAuthorizing = true, authError = null) }
-            when (val outcome = container.authManager.authorize()) {
-                is GoogleAuthOutcome.Authorized -> handleAuthorized(outcome)
-                is GoogleAuthOutcome.ResolutionRequired -> {
-                    _calendarState.update {
-                        it.copy(
-                            isAuthorizing = false,
-                            pendingConsentIntent = outcome.pendingIntent
-                        )
-                    }
-                    _events.emit(UiEvent.LaunchAuthConsent(outcome.pendingIntent))
-                }
-                is GoogleAuthOutcome.Denied -> {
-                    pendingSaveAfterAuth = null
-                    _calendarState.update {
-                        it.copy(isAuthorizing = false, isAuthorized = false, authError = outcome.message)
-                    }
-                }
-                is GoogleAuthOutcome.ConfigurationError -> {
-                    pendingSaveAfterAuth = null
-                    _calendarState.update {
-                        it.copy(isAuthorizing = false, isAuthorized = false, authError = outcome.message)
-                    }
-                }
-                is GoogleAuthOutcome.Failed -> {
-                    pendingSaveAfterAuth = null
-                    _calendarState.update {
-                        it.copy(isAuthorizing = false, authError = outcome.message)
-                    }
-                }
-            }
+            handleAuthOutcome(container.authManager.authorize(activity))
         }
     }
 
-    fun onAuthConsentResult(resultCode: Int, data: Intent?) {
+    fun startAlternateGoogleSignIn(onAuthorized: (() -> Unit)? = null) {
+        if (onAuthorized != null) pendingSaveAfterAuth = onAuthorized
+        viewModelScope.launch {
+            _calendarState.update { it.copy(authError = null) }
+            _events.emit(UiEvent.LaunchAccountPicker(container.authManager.createAccountPickerIntent()))
+        }
+    }
+
+    fun onFallbackAccountPicked(resultCode: Int, data: Intent?) {
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            _calendarState.update {
+                it.copy(isAuthorizing = false, authError = "Account selection was cancelled.")
+            }
+            return
+        }
+        val email = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        if (email.isNullOrBlank()) {
+            _calendarState.update {
+                it.copy(isAuthorizing = false, authError = "Could not read selected Google account email.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _calendarState.update { it.copy(isAuthorizing = true, authError = null) }
+            handleAuthOutcome(container.authManager.authorizeWithPickedAccount(email))
+        }
+    }
+
+    fun onFallbackConsentResult(resultCode: Int) {
+        if (resultCode != Activity.RESULT_OK) {
+            pendingSaveAfterAuth = null
+            _calendarState.update {
+                it.copy(
+                    isAuthorizing = false,
+                    authError = "Google Calendar permission was not granted. Please approve both Calendar checkboxes to save events."
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _calendarState.update { it.copy(isAuthorizing = true, authError = null) }
+            handleAuthOutcome(container.authManager.retryPendingFallbackAccount())
+        }
+    }
+
+    fun onAuthConsentResult(resultCode: Int, data: Intent?, activity: Activity? = null) {
         _calendarState.update { it.copy(pendingConsentIntent = null) }
-        when (val outcome = container.authManager.handleAuthorizationActivityResult(resultCode, data)) {
-            is GoogleAuthOutcome.Authorized -> {
-                viewModelScope.launch { handleAuthorized(outcome) }
+        viewModelScope.launch {
+            handleAuthOutcome(container.authManager.handleAuthorizationActivityResult(resultCode, data, activity))
+        }
+    }
+
+    private suspend fun handleAuthOutcome(outcome: GoogleAuthOutcome) {
+        when (outcome) {
+            is GoogleAuthOutcome.Authorized -> handleAuthorized(outcome)
+            is GoogleAuthOutcome.ResolutionRequired -> {
+                _calendarState.update { it.copy(isAuthorizing = false, pendingConsentIntent = outcome.pendingIntent) }
+                _events.emit(UiEvent.LaunchAuthConsent(outcome.pendingIntent))
+            }
+            is GoogleAuthOutcome.IntentRequired -> {
+                _calendarState.update { it.copy(isAuthorizing = false) }
+                _events.emit(UiEvent.LaunchFallbackConsent(outcome.intent))
             }
             is GoogleAuthOutcome.Denied -> {
                 pendingSaveAfterAuth = null
@@ -287,10 +319,6 @@ class InviViewModel(
                 _calendarState.update {
                     it.copy(isAuthorizing = false, authError = outcome.message)
                 }
-            }
-            is GoogleAuthOutcome.ResolutionRequired -> {
-                _calendarState.update { it.copy(isAuthorizing = false, pendingConsentIntent = outcome.pendingIntent) }
-                viewModelScope.launch { _events.emit(UiEvent.LaunchAuthConsent(outcome.pendingIntent)) }
             }
         }
     }
@@ -388,13 +416,14 @@ class InviViewModel(
     fun saveEventToGoogleCalendar(
         entity: ScannedInvitationEntity,
         edited: ParsedInvitation,
-        allowDuplicate: Boolean = false
+        allowDuplicate: Boolean = false,
+        activity: Activity? = null
     ) {
         val token = container.authManager.getInMemoryAccessToken()
         if (token.isNullOrBlank()) {
             // Connect first, then automatically resume saving!
-            connectGoogleAccount {
-                saveEventToGoogleCalendar(entity, edited, allowDuplicate)
+            connectGoogleAccount(activity) {
+                saveEventToGoogleCalendar(entity, edited, allowDuplicate, activity)
             }
             return
         }

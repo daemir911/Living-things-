@@ -303,6 +303,7 @@ class InvitationParser(
 
         // 6. Organizer, contact, dress code, instructions, description
         val organizer = extractLabeledValue(normalizedLines, organizerLabels)
+            .ifBlank { extractOrganizerAbovePresents(normalizedLines) }
         val contactInfo = extractContactInfo(normalizedLines)
         val dressCode = extractLabeledValue(normalizedLines, dressCodeLabels)
         val additionalInstructions = extractAdditionalInstructions(normalizedLines)
@@ -314,11 +315,13 @@ class InvitationParser(
             organizer
         )
 
-        // 7. Category classification
-        val category = EventCategoryClassifier.classify(normalizedLines.joinToString(" "), titleResult.first)
+        // 7. Category classification & human-readable "what it's about"
+        val fullJoinedText = normalizedLines.joinToString(" ")
+        val category = EventCategoryClassifier.classify(fullJoinedText, titleResult.first)
+        val eventTypeHint = EventCategoryClassifier.describeEventType(category, fullJoinedText, titleResult.first)
 
         // 8. Timezone detection (default Asia/Kolkata for Indian events/context)
-        val timeZoneId = detectTimeZone(normalizedLines.joinToString(" "))
+        val timeZoneId = detectTimeZone(fullJoinedText)
 
         // 9. Attach matched dates to schedule days if range aligns
         val enrichedScheduleDays = attachDatesToScheduleDays(scheduleDays, eventDate)
@@ -337,7 +340,8 @@ class InvitationParser(
             registrationDeadline = dateAnalysis.registrationDeadline,
             dressCode = dressCode,
             missingYearMonthDay = missingYearMonthDay,
-            yearNeedsConfirmation = yearNeedsConfirmation
+            yearNeedsConfirmation = yearNeedsConfirmation,
+            eventTypeHint = eventTypeHint
         )
 
         return ParsedInvitation(
@@ -640,7 +644,19 @@ class InvitationParser(
         )
     }
 
-    private fun findDateSpansInLine(line: String): List<RawDateSpan> {
+    private fun repairOcrDateTypos(input: String): String {
+        var s = input
+        s = s.replace(Regex("\\b0(ct(?:ober)?)\\b", RegexOption.IGNORE_CASE)) { "O${it.groupValues[1]}" }
+        s = s.replace(Regex("\\b(fe)8(ruary)?\\b", RegexOption.IGNORE_CASE)) { "${it.groupValues[1]}b${it.groupValues[2]}" }
+        s = s.replace(Regex("\\b(janu)4(ry)\\b", RegexOption.IGNORE_CASE)) { "${it.groupValues[1]}a${it.groupValues[2]}" }
+        s = s.replace(Regex("\\b(n)0(v(?:ember)?)\\b", RegexOption.IGNORE_CASE)) { "${it.groupValues[1]}o${it.groupValues[2]}" }
+        s = s.replace(Regex("\\b2[Oo]2([0-9])\\b")) { "202${it.groupValues[1]}" }
+        s = s.replace(Regex("\\b20[Zz]([0-9])\\b")) { "202${it.groupValues[1]}" }
+        return s
+    }
+
+    private fun findDateSpansInLine(rawLine: String): List<RawDateSpan> {
+        val line = repairOcrDateTypos(rawLine)
         val spans = mutableListOf<RawDateSpan>()
         val usedRanges = mutableListOf<IntRange>()
 
@@ -872,6 +888,19 @@ class InvitationParser(
                 val pair = "$l1 $l2".replace(Regex("\\s*([-–—])\\s*"), "$1")
                 if (Regex("^\\d{1,2}(?:st|nd|rd|th)?[-–—]\\d{1,2}(?:st|nd|rd|th)?$", RegexOption.IGNORE_CASE).matches(pair)) {
                     results += Triple("$pair $l3", origIdx1, prevLine)
+                    continue
+                }
+            }
+
+            // Case 4: "22" + "-" + "23" + "OCTOBER" (4-line split badge)
+            val l4 = cleaned.getOrNull(i + 3)?.second?.takeIf { isSafeFragment(it) }
+            if (l2 != null && l3 != null && l4 != null &&
+                Regex("^[-–—to]+$", RegexOption.IGNORE_CASE).matches(l2) &&
+                monthOnlyOrWithYear.matches(l4)
+            ) {
+                val triple = "$l1-$l3 $l4"
+                if (Regex("^\\d{1,2}(?:st|nd|rd|th)?-\\d{1,2}(?:st|nd|rd|th)?\\s+.*$", RegexOption.IGNORE_CASE).matches(triple)) {
+                    results += Triple(triple, origIdx1, prevLine)
                 }
             }
         }
@@ -1246,6 +1275,32 @@ class InvitationParser(
             }
         }
 
+        // Check "@ Venue" pattern and online/virtual event platforms
+        if (venue.isBlank() && address.isBlank()) {
+            val atMatch = lines.firstNotNullOfOrNull { line ->
+                Regex("(?:^|\\s)@\\s+([A-Za-z0-9][A-Za-z0-9 .,'&\\-]{2,60})").find(line)
+            }
+            if (atMatch != null) {
+                venue = atMatch.groupValues[1].trim().trimEnd('.')
+                confidence = ConfidenceLevel.MEDIUM
+            } else {
+                val joinedLower = lines.joinToString(" ").lowercase(Locale.ENGLISH)
+                val onlinePlatform = when {
+                    joinedLower.contains("google meet") || joinedLower.contains("meet.google.com") -> "Online (Google Meet)"
+                    joinedLower.contains("zoom.us") || Regex("\\bzoom\\b").containsMatchIn(joinedLower) -> "Online (Zoom)"
+                    joinedLower.contains("microsoft teams") || joinedLower.contains("teams.microsoft") -> "Online (MS Teams)"
+                    joinedLower.contains("youtube live") -> "Online (YouTube Live)"
+                    joinedLower.contains("discord") && joinedLower.contains("online") -> "Online (Discord)"
+                    Regex("\\b(online event|virtual event|webinar|live stream|livestream)\\b").containsMatchIn(joinedLower) -> "Online Event"
+                    else -> ""
+                }
+                if (onlinePlatform.isNotBlank()) {
+                    venue = onlinePlatform
+                    confidence = ConfidenceLevel.MEDIUM
+                }
+            }
+        }
+
         // Check if "Venue" was found without "Address" but contains comma-separated location
         if (venue.isBlank() && address.isNotBlank()) {
             venue = address.substringBefore(",").trim()
@@ -1276,20 +1331,17 @@ class InvitationParser(
         if (findDateSpansInLine(line).isNotEmpty()) return false
         if (singleTime12Regex.matcher(line).find()) return false
         if (emailRegex.matcher(line).find() || phoneRegex.matcher(line).find()) return false
+        val cities = listOf(
+            "india", "maharashtra", "karnataka", "tamil nadu", "telangana", "gujarat", "rajasthan",
+            "nagpur", "mumbai", "delhi", "new delhi", "noida", "gurugram", "gurgaon", "pune",
+            "bengaluru", "bangalore", "hyderabad", "chennai", "kolkata", "ahmedabad", "jaipur",
+            "indore", "surat", "lucknow", "bhopal", "chandigarh", "kochi", "goa", "nashik",
+            "thane", "vadodara", "coimbatore", "mysuru", "visakhapatnam", "patna"
+        )
         return venueHintKeywords.any { lower.contains(it) } ||
             pinCodeRegex.matcher(line).find() ||
             lower.contains(",") ||
-            lower.contains("india") ||
-            lower.contains("maharashtra") ||
-            lower.contains("nagpur") ||
-            lower.contains("mumbai") ||
-            lower.contains("delhi") ||
-            lower.contains("pune") ||
-            lower.contains("bengaluru") ||
-            lower.contains("bangalore") ||
-            lower.contains("hyderabad") ||
-            lower.contains("chennai") ||
-            lower.contains("kolkata")
+            cities.any { lower.contains(it) }
     }
 
     private fun isMetadataOrDeadlineLine(lower: String): Boolean {
@@ -1473,23 +1525,46 @@ class InvitationParser(
         }
     }
 
+    private fun extractOrganizerAbovePresents(lines: List<String>): String {
+        for (i in 1 until lines.size) {
+            val lower = lines[i].lowercase(Locale.ENGLISH).trim()
+            if (lower == "presents" || lower == "proudly presents" ||
+                lower == "cordially invites you" || lower == "invites you" ||
+                lower == "invites you to" || lower == "is hosting"
+            ) {
+                val candidate = lines[i - 1].trim().trimEnd(',', '.', ':')
+                if (candidate.length in 3..70 &&
+                    candidate.any { it.isLetter() } &&
+                    !emailRegex.matcher(candidate).find() &&
+                    !phoneRegex.matcher(candidate).find() &&
+                    findDateSpansInLine(candidate).isEmpty()
+                ) {
+                    return candidate
+                }
+            }
+        }
+        return ""
+    }
+
     private fun extractOtherDetails(
         lines: List<String>,
         rsvpLine: String,
         registrationLine: String
     ): String {
         val extras = mutableListOf<String>()
+        val prizeOrFeeRegex = Regex("[₹$€£]\\s*\\d[\\d,.]*|\\b(?:rs\\.?|inr)\\s*\\d[\\d,.]*", RegexOption.IGNORE_CASE)
         for (line in lines) {
             val lower = line.lowercase(Locale.ENGLISH)
             if (line == rsvpLine || line == registrationLine) continue
             if (lower.contains("fee") || lower.contains("prize") || lower.contains("refreshment") ||
                 lower.contains("lunch") || lower.contains("dinner") || lower.contains("breakfast") ||
-                lower.contains("certificate") || lower.contains("open to all")
+                lower.contains("certificate") || lower.contains("open to all") ||
+                lower.contains("edition") || prizeOrFeeRegex.containsMatchIn(line)
             ) {
                 extras += line
             }
         }
-        return extras.distinct().take(4).joinToString(" • ")
+        return extras.distinct().take(5).joinToString(" • ")
     }
 
     private fun buildDescriptionSnippet(

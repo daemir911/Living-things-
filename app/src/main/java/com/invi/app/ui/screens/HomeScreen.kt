@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,9 +74,11 @@ fun HomeScreen(
     preferences: UserPreferences,
     calendarState: CalendarUiState,
     recentScans: List<ScannedInvitationEntity>,
+    onCameraScanClick: () -> Unit,
     onScanClick: () -> Unit,
     onBrowseFilesClick: () -> Unit,
     onConnectGoogle: () -> Unit,
+    onAlternateSignIn: () -> Unit,
     onRefreshCalendar: () -> Unit,
     onOpenScan: (ScannedInvitationEntity) -> Unit,
     onSeeAllHistory: () -> Unit
@@ -160,7 +164,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
-                            onClick = onScanClick,
+                            onClick = onCameraScanClick,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -168,9 +172,20 @@ fun HomeScreen(
                                 contentColor = Color(0xFF1E1B4B)
                             )
                         ) {
-                            Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Choose Photo")
+                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Scan Card")
+                        }
+                        OutlinedButton(
+                            onClick = onScanClick,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.5f))
+                        ) {
+                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Photos")
                         }
                         OutlinedButton(
                             onClick = onBrowseFilesClick,
@@ -262,18 +277,27 @@ fun HomeScreen(
                         icon = Icons.Rounded.ErrorOutline,
                         tint = InviRose,
                         containerColor = InviRoseContainer,
-                        action = if (calendarState.appSigningSha1.isNotBlank() && calendarState.appSigningSha1 != "Unavailable") {
-                            {
-                                OutlinedButton(
-                                    onClick = {
-                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(calendarState.appSigningSha1))
-                                    },
-                                    shape = RoundedCornerShape(10.dp)
+                        action = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = onAlternateSignIn,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = InviViolet)
                                 ) {
-                                    Text("Copy SHA-1", color = InviRose)
+                                    Text("Try Alternate Sign-In")
+                                }
+                                if (calendarState.appSigningSha1.isNotBlank() && calendarState.appSigningSha1 != "Unavailable") {
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(calendarState.appSigningSha1))
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Copy SHA-1", color = InviRose)
+                                    }
                                 }
                             }
-                        } else null
+                        }
                     )
                 }
             }

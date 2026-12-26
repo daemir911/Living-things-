@@ -40,7 +40,8 @@ data class OcrResult(
     val blocks: List<OcrBlock>,
     val imageWidth: Int,
     val imageHeight: Int,
-    val durationMs: Long
+    val durationMs: Long,
+    val enhancedPassUsed: Boolean = false
 ) {
     /**
      * Returns all lines ordered top-to-bottom (with minor horizontal tie-breaking for multi-column cards).

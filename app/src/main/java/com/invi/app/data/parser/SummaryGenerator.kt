@@ -28,7 +28,8 @@ object SummaryGenerator {
         registrationDeadline: LocalDate?,
         dressCode: String,
         missingYearMonthDay: String? = null,
-        yearNeedsConfirmation: Boolean = false
+        yearNeedsConfirmation: Boolean = false,
+        eventTypeHint: String = ""
     ): String {
         val cleanName = eventName.trim().ifBlank { "this event" }
         val location = when {
@@ -40,10 +41,18 @@ object SummaryGenerator {
         }.trim().trimEnd('.')
 
         val sentence1 = buildString {
+            val typeSuffix = if (
+                eventTypeHint.isNotBlank() &&
+                !eventTypeHint.equals("Event", ignoreCase = true) &&
+                !cleanName.contains(eventTypeHint.substringBefore(" "), ignoreCase = true)
+            ) {
+                " (${eventTypeHint.lowercase(Locale.ENGLISH)})"
+            } else ""
+
             if (organizer.isNotBlank() && !cleanName.contains(organizer, ignoreCase = true)) {
-                append("$organizer invites you to $cleanName")
+                append("$organizer invites you to $cleanName$typeSuffix")
             } else {
-                append("You are invited to $cleanName")
+                append("You are invited to $cleanName$typeSuffix")
             }
             if (location.isNotBlank()) {
                 append(" at $location")

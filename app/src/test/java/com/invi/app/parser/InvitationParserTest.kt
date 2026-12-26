@@ -387,4 +387,54 @@ class InvitationParserTest {
         assertEquals(LocalDate.of(2027, 1, 16), result.eventDate)
         assertFalse(result.yearNeedsConfirmation)
     }
+
+    @Test
+    fun `detects organizer above PRESENTS prize pool and coding competition context`() {
+        val text = """
+            THE CODEBREAKERS CLUB
+            PRESENTS
+            FIZZBUZZ
+            III EDITION
+            ₹ 8000
+            22
+            -
+            23
+            OCTOBER
+        """.trimIndent()
+
+        val result = parser.parseText(text, refDate)
+        assertEquals("THE CODEBREAKERS CLUB", result.organizer)
+        assertEquals("FIZZBUZZ", result.eventName)
+        assertEquals("22–23 October", result.missingYearMonthDay)
+        assertTrue(result.summary.contains("coding competition", ignoreCase = true))
+        assertTrue(result.otherDetails.contains("8000"))
+    }
+
+    @Test
+    fun `repairs common OCR typos inside date and year tokens`() {
+        val text = """
+            Design Conclave
+            Event date: 18 0CTOBER 2O27
+            6:00 PM
+            Live on Zoom
+        """.trimIndent()
+
+        val result = parser.parseText(text, refDate)
+        assertEquals(LocalDate.of(2027, 10, 18), result.eventDate)
+        assertEquals("Online (Zoom)", result.venue)
+    }
+
+    @Test
+    fun `multi-pass OCR block merger recovers new lines without duplicating existing ones`() {
+        val primary = listOf(
+            OcrBlock("FIZZBUZZ", listOf(OcrLine("FIZZBUZZ")))
+        )
+        val secondary = listOf(
+            OcrBlock("FIZZBUZZ\n22-23\nOCTOBER", listOf(OcrLine("fizzbuzz!"), OcrLine("22-23"), OcrLine("OCTOBER")))
+        )
+        val (merged, added) = com.invi.app.data.ocr.MlKitTextRecognizerEngine.mergeBlocks(primary, secondary)
+        assertEquals(2, added)
+        val lines = merged.flatMap { it.lines }.map { it.text }
+        assertEquals(listOf("FIZZBUZZ", "22-23", "OCTOBER"), lines)
+    }
 }

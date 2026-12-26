@@ -58,6 +58,7 @@ fun SettingsScreen(
     preferences: UserPreferences,
     calendarState: CalendarUiState,
     onConnectGoogle: () -> Unit,
+    onAlternateSignIn: () -> Unit,
     onDisconnectGoogle: () -> Unit,
     onRefreshCalendars: () -> Unit,
     onSelectCalendar: (CalendarInfo) -> Unit,
@@ -130,6 +131,15 @@ fun SettingsScreen(
                         ) {
                             Text("Copy SHA-1", color = InviLavender)
                         }
+                    }
+                }
+                if (!calendarState.isAuthorized) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onAlternateSignIn,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Alternate Sign-In (Pick Any Google Account)", color = InviLavender)
                     }
                 }
                 if (calendarState.appSigningSha1.isNotBlank()) {
